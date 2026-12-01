@@ -10,6 +10,7 @@ gateway (forward_auth) ─► SecurityConfig (JWT RS256, OriginCheckFilter; desp
   └─► StreamController ─► StreamRegistry (open + fila por conexão) ◄── reenvio por seq (GroupRepository.since)
 RabbitMQ ─► EventListeners ─► EventHandlers (Inbox) ─┬─► ProfileSyncService ─► actor_snapshot / follow_edge
                                                      ├─► FollowSyncService  ─┐
+                                                     ├─► BlockSyncService   ─┤ (block_edge; apaga e suprime)
                                                      └─► PostSyncService    ─┴─► NotificationWriter ─► grupos e atores
                                                                                    └─► NotificationPush.afterCommit ─► StreamRegistry ─► streams SSE
 @Scheduled ─► Maintenance (retenção de 45 dias, túmulos) · StreamRegistry.sweep (ping e fim do prazo)
@@ -35,8 +36,8 @@ notification_service/
     │   └── events/               filas, listeners e tratadores de eventos consumidos
     ├── main/resources/
     │   ├── application.yml       datasource, RabbitMQ, socialflux.events e bloco `notification.*`
-    │   └── db/migration/V1__notification.sql
-    └── test/java/com/socialflux/notification/   EventsTest, ApiTest, StreamTest + support/
+    │   └── db/migration/V1__notification.sql, V2__block.sql (`block_edge` e `block_removed`)
+    └── test/java/com/socialflux/notification/   EventsTest, BlockTest, ApiTest, StreamTest + support/
 ```
 
 ## Arquivos (`com.socialflux.notification`)
@@ -54,21 +55,23 @@ notification_service/
 | `web/StreamController` | `GET /stream`: abre o stream, calcula o prazo, envia contagem e reenvio |
 | `web/Dtos` | Corpos da API e dos eventos SSE |
 | `web/ApiError`, `ApiException`, `GlobalExceptionHandler` | Erros `{ mensagem, sucesso, codigo }`; ignora o cliente do stream que foi embora |
-| `service/NotificationWriter` | Toda mudança nos grupos (adicionar/remover ator, apagar grupo, excluir conta, marcar vistas) + aviso depois do commit |
+| `service/NotificationWriter` | Toda mudança nos grupos (adicionar/remover ator, apagar grupo, bloqueio, excluir conta, marcar vistas) + aviso depois do commit |
 | `service/NotificationQueryService` | Página por cursor, contagem e montagem de cada grupo com os 2 atores mais recentes |
 | `service/PostSyncService` | `post.*` → LIKE e REPLY (regra D7) |
+| `service/BlockSyncService` | `block.*` → cópia dos bloqueios (UUIDv7 mais novo vence, túmulos) e, ao bloquear, apaga as notificações entre os dois |
 | `service/FollowSyncService` | `follow.*` → FOLLOW, FOLLOW_REQUEST, FOLLOW_ACCEPTED + cópia das arestas e túmulos |
 | `service/ProfileSyncService` | `profile.*` → cópia dos perfis; exclusão apaga tudo da conta |
-| `service/Maintenance` | Retenção (45 dias, exceto solicitações pendentes) e poda de túmulos |
+| `service/Maintenance` | Retenção (45 dias, exceto solicitações pendentes) e poda de túmulos (vínculos e bloqueios) |
 | `domain/GroupRepository` | SQL de `notification_group` e `notification_actor` (upsert que trava a linha, remoções, páginas, reenvio) |
 | `domain/ActorRepository`, `ActorSnapshot` | Cópia local dos perfis e consulta de arestas |
 | `domain/FollowEdgeRepository` | Arestas aceitas e túmulos de vínculos removidos |
+| `domain/BlockEdgeRepository` | Bloqueios ("há bloqueio entre os dois?", upsert pelo mais novo, remoção só do mesmo bloqueio) e túmulos de bloqueios desfeitos |
 | `domain/Cursor` | Cursor opaco `(last_activity, id)` |
 | `domain/GroupRow`, `ActorRow`, `GroupView` | Registros de leitura |
 | `push/NotificationPush` | Porta de saída do tempo real (hoje, streams desta instância) |
 | `push/PushEvent` | `notificacao`, `removida`, `contagem`, `recarregar` |
 | `push/StreamRegistry` | Registro dos streams: fila por conexão, limites, ping, fim do prazo, entrega depois do commit |
-| `events/Amqp`, `EventListeners`, `EventHandlers` | Filas `notification-service.{profile,follow,post}-events`, listeners e tratadores com inbox |
+| `events/Amqp`, `EventListeners`, `EventHandlers` | Filas `notification-service.{profile,follow,post,block}-events`, listeners e tratadores com inbox |
 
 ## `.github/workflows/`
 

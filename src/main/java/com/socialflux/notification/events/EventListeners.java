@@ -32,4 +32,9 @@ public class EventListeners {
     void onPost(Message message) {
         handlers.handlePost(new String(message.getBody(), StandardCharsets.UTF_8));
     }
+
+    @RabbitListener(queues = Amqp.BLOCK_QUEUE)
+    void onBlock(Message message) {
+        handlers.handleBlock(new String(message.getBody(), StandardCharsets.UTF_8));
+    }
 }

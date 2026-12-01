@@ -1,6 +1,7 @@
 package com.socialflux.notification.service;
 
 import com.socialflux.notification.config.NotificationProperties;
+import com.socialflux.notification.domain.BlockEdgeRepository;
 import com.socialflux.notification.domain.FollowEdgeRepository;
 import com.socialflux.notification.domain.GroupRepository;
 import com.socialflux.events.logging.CorrelationId;
@@ -17,7 +18,7 @@ import java.util.function.IntSupplier;
 
 /**
  * Rotinas agendadas: retenção das notificações (D13: 45 dias sem atividade; as solicitações de seguir pendentes não
- * expiram por idade) e poda dos túmulos de vínculos removidos.
+ * expiram por idade) e poda dos túmulos de vínculos e de bloqueios desfeitos.
  */
 @Component
 public class Maintenance {
@@ -26,12 +27,15 @@ public class Maintenance {
 
     private final GroupRepository groups;
     private final FollowEdgeRepository edges;
+    private final BlockEdgeRepository blocks;
     private final NotificationProperties.Maintenance properties;
     private final Clock clock;
 
-    public Maintenance(GroupRepository groups, FollowEdgeRepository edges, NotificationProperties properties, Clock clock) {
+    public Maintenance(GroupRepository groups, FollowEdgeRepository edges, BlockEdgeRepository blocks,
+                       NotificationProperties properties, Clock clock) {
         this.groups = groups;
         this.edges = edges;
+        this.blocks = blocks;
         this.properties = properties.maintenance();
         this.clock = clock;
     }
@@ -52,7 +56,8 @@ public class Maintenance {
     }
 
     public int pruneTombstones() {
-        return edges.pruneRemovedBefore(before(properties.tombstoneRetention()));
+        OffsetDateTime limit = before(properties.tombstoneRetention());
+        return edges.pruneRemovedBefore(limit) + blocks.pruneRemovedBefore(limit);
     }
 
     private OffsetDateTime before(Duration age) {

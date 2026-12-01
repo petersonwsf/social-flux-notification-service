@@ -3,6 +3,7 @@ package com.socialflux.notification.service;
 import com.socialflux.events.EventEnvelope;
 import com.socialflux.notification.domain.ActorRepository;
 import com.socialflux.notification.domain.ActorSnapshot;
+import com.socialflux.notification.domain.BlockEdgeRepository;
 import com.socialflux.notification.domain.FollowEdgeRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,12 +34,15 @@ public class ProfileSyncService {
 
     private final ActorRepository actors;
     private final FollowEdgeRepository edges;
+    private final BlockEdgeRepository blocks;
     private final NotificationWriter writer;
     private final Clock clock;
 
-    public ProfileSyncService(ActorRepository actors, FollowEdgeRepository edges, NotificationWriter writer, Clock clock) {
+    public ProfileSyncService(ActorRepository actors, FollowEdgeRepository edges, BlockEdgeRepository blocks,
+                              NotificationWriter writer, Clock clock) {
         this.actors = actors;
         this.edges = edges;
+        this.blocks = blocks;
         this.writer = writer;
         this.clock = clock;
     }
@@ -101,6 +105,7 @@ public class ProfileSyncService {
             actors.insert(new ActorSnapshot(id, "excluido-" + id, "", null, false, ActorSnapshot.DELETED, version), now());
         }
         edges.deleteAllOf(id);
+        blocks.deleteAllOf(id);
         writer.purgeAccount(id);
     }
 

@@ -23,6 +23,8 @@ Estrutura do código: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 | `follow.requested.v1` | `FOLLOW_REQUEST` (um item por pessoa; o frontend mostra Aceitar/Recusar) |
 | `follow.request-cancelled.v1` / `follow.request-rejected.v1` | apaga a `FOLLOW_REQUEST` |
 | `follow.removed.v1` | tira o ator do grupo `FOLLOW` e apaga o `FOLLOW_ACCEPTED` da relação |
+| `block.created.v1` | guarda o bloqueio na cópia local e apaga as notificações entre os dois, **nos dois sentidos** (o ator do outro sai dos grupos; grupo sem atores some; a contagem e os streams são avisados). A partir daí, qualquer evento que geraria notificação entre os dois é ignorado, mesmo que chegue depois |
+| `block.removed.v1` | desfaz o bloqueio na cópia local (túmulo): só libera as notificações **futuras**; as apagadas não voltam |
 | `profile.created/updated/privacy-changed.v1` | atualiza a cópia local do perfil (nome, foto, privacidade) |
 | `profile.deleted.v1` | túmulo no perfil; apaga as notificações da conta (como destinatária e como atora) e fecha os streams dela |
 
@@ -37,7 +39,8 @@ O serviço **não publica eventos** (D12).
 | Grupos (D6) | Uma notificação exibida é um grupo: `LIKE`/`REPLY` por postagem, `FOLLOW` por dia, `FOLLOW_REQUEST`/`FOLLOW_ACCEPTED` um por pessoa. Um ator **novo** sobe o grupo ao topo e o volta a "não visto" |
 | Dedup (D5) | O mesmo ator não entra duas vezes num grupo; repetir a ação não muda nada |
 | Auto-notificação | Nunca (curtir, responder ou seguir a si mesmo) |
-| Contas excluídas | Quem age de uma conta excluída (ou para uma) não gera notificação; a exclusão apaga o que ela tinha |
+| Contas excluídas | Quem age de uma conta excluída (ou para uma) não gera notificação; a exclusão apaga o que ela tinha e os bloqueios dela |
+| Bloqueio | Com bloqueio entre o ator e o destinatário (em qualquer sentido) não há notificação. Vale o bloqueio de `blockId` (UUIDv7) mais novo do par; um `removed` deixa túmulo (7 dias) que barra o `created` atrasado do mesmo bloqueio |
 | Retenção (D13) | Grupos sem atividade há mais de 45 dias são apagados a cada hora; `FOLLOW_REQUEST` pendente não expira |
 | Datas | `timestamptz`; a API devolve ISO-8601 em UTC |
 
@@ -85,9 +88,10 @@ curtiram…") é montada no frontend. Os botões Aceitar/Recusar de `FOLLOW_REQU
 - **Uma instância:** o registro dos streams é em memória (interface `NotificationPush`); para várias instâncias, troque por fan-out via RabbitMQ.
 - O gateway não deve comprimir (`encode`) nem bufferizar `/api/notificacoes/stream`.
 
-## Tabelas (`V1__notification.sql`)
+## Tabelas (`V1__notification.sql`, `V2__block.sql`)
 
 `actor_snapshot` (cópia pública dos perfis), `follow_edge`/`follow_removed` (arestas aceitas e túmulos, só para o D7),
+`block_edge`/`block_removed` (cópia dos bloqueios e túmulos, para limpar e suprimir notificações),
 `notification_group` (um grupo por destinatário e chave) + `notification_actor` (um ator por linha), a sequence
 `notification_activity_seq`, `outbox_event` e `processed_message` (exigidos pela biblioteca de eventos).
 

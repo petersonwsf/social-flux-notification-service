@@ -94,6 +94,13 @@ public class GroupRepository {
                 .query(UUID.class).list();
     }
 
+    /** Tira o ator de todos os grupos do destinatário (bloqueio entre os dois). Devolve os grupos afetados. */
+    public List<UUID> removeActorFromRecipient(UUID recipient, UUID actorId) {
+        return jdbc.sql("delete from notification_actor where actor_id = :actor and group_id in "
+                        + "(select id from notification_group where recipient_id = :recipient) returning group_id")
+                .param("actor", actorId).param("recipient", recipient).query(UUID.class).list();
+    }
+
     /** Tira o ator de todos os grupos (conta excluída). */
     public List<UUID> removeActorEverywhere(UUID actorId) {
         return jdbc.sql("delete from notification_actor where actor_id = :actor returning group_id")

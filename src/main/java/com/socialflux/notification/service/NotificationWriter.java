@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import com.socialflux.events.EventIds;
 import com.socialflux.notification.domain.ActorRepository;
 import com.socialflux.notification.domain.ActorSnapshot;
+import com.socialflux.notification.domain.BlockEdgeRepository;
 import com.socialflux.notification.domain.GroupRepository;
 import com.socialflux.notification.domain.GroupRow;
 import com.socialflux.notification.domain.GroupView;
@@ -29,7 +30,7 @@ import java.util.UUID;
 /**
  * Todas as mudanças nas notificações passam por aqui, na transação do evento que as causou. Cada mudança avisa o dono pelo
  * tempo real DEPOIS do commit (um evento que falha não empurra nada).
- * <p>Regras: ninguém notifica a si mesmo; quem age de uma conta excluída (ou para uma conta excluída) não gera notificação;
+ * <p>Regras: ninguém notifica a si mesmo; quem tem bloqueio com o destinatário (em qualquer sentido) não notifica; quem age de uma conta excluída (ou para uma conta excluída) não gera notificação;
  * o mesmo ator não entra duas vezes num grupo (D5); um ator NOVO faz o grupo subir ao topo e voltar a "não visto" (D6);
  * desfazer a ação tira o ator, visto ou não (D4), e o grupo some quando fica sem atores.
  */
@@ -46,14 +47,16 @@ public class NotificationWriter {
 
     private final GroupRepository groups;
     private final ActorRepository actors;
+    private final BlockEdgeRepository blocks;
     private final NotificationQueryService query;
     private final NotificationPush push;
     private final Clock clock;
 
-    public NotificationWriter(GroupRepository groups, ActorRepository actors, NotificationQueryService query,
-                              NotificationPush push, Clock clock) {
+    public NotificationWriter(GroupRepository groups, ActorRepository actors, BlockEdgeRepository blocks,
+                              NotificationQueryService query, NotificationPush push, Clock clock) {
         this.groups = groups;
         this.actors = actors;
+        this.blocks = blocks;
         this.query = query;
         this.push = push;
         this.clock = clock;
@@ -90,6 +93,10 @@ public class NotificationWriter {
         if (recipient.equals(actor) || !canNotify(actor) || !canNotify(recipient)) {
             return;
         }
+        if (blocks.existsBetween(recipient, actor)) {
+            log.debug("Notificação {} suprimida: há bloqueio entre {} e {}", type, recipient, actor);
+            return;   // bloqueio em qualquer sentido: nenhum dos dois notifica o outro
+        }
         OffsetDateTime at = now();
         UUID groupId = groups.upsertGroup(EventIds.v7(clock), recipient, type, key, postId, at);
         if (groups.addActor(groupId, actor, replyId, excerpt, at)) {
@@ -124,6 +131,13 @@ public class NotificationWriter {
             pushRemoved(gone.recipientId(), gone.id());
         }
         refresh(groups.removeActorsByReply(postId));
+    }
+
+    /** Bloqueio: some o que um gerou para o outro, nos dois sentidos (os grupos que ficam sem atores somem). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onBlock(UUID a, UUID b) {
+        refresh(groups.removeActorFromRecipient(a, b));
+        refresh(groups.removeActorFromRecipient(b, a));
     }
 
     /** Conta excluída: some tudo dela (como destinatária e como atora) e os streams dela são fechados. */

@@ -20,6 +20,7 @@ public class Amqp {
     public static final String PROFILE_QUEUE = "notification-service.profile-events";
     public static final String FOLLOW_QUEUE = "notification-service.follow-events";
     public static final String POST_QUEUE = "notification-service.post-events";
+    public static final String BLOCK_QUEUE = "notification-service.block-events";
 
     /** Perfis de quem age (nome, foto, privacidade, exclusão), publicados pelo profile_service. */
     @Bean
@@ -52,5 +53,16 @@ public class Amqp {
     @Bean
     Binding postBinding(@Qualifier("postQueue") Queue queue, @Qualifier(EventQueues.EXCHANGE_BEAN) TopicExchange exchange) {
         return EventQueues.bind(queue, exchange, "post.#");
+    }
+
+    /** Bloqueios entre usuários (criar/desfazer), publicados pelo social_graph_service: limpam e suprimem notificações. */
+    @Bean
+    Queue blockQueue() {
+        return EventQueues.durable(BLOCK_QUEUE);
+    }
+
+    @Bean
+    Binding blockBinding(@Qualifier("blockQueue") Queue queue, @Qualifier(EventQueues.EXCHANGE_BEAN) TopicExchange exchange) {
+        return EventQueues.bind(queue, exchange, "block.#");
     }
 }
